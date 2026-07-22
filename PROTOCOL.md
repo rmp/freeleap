@@ -178,7 +178,7 @@ This yields **156 bytes**, little-endian, laid out as
 | 3 | u8 | score (calibration quality) |
 | 4 | u32 | timestamp |
 | 8 | f32 | baseline (mm, camera separation ≈ 40) |
-| 12 | f32 | q2init (undocumented) |
+| 12 | f32 | undocumented (labelled `q2_init` in code purely to cross-reference the community-observed field name; its meaning is unknown and it is not used) |
 | 16 | f32×17 | left camera block |
 | 84 | f32×17 | right camera block |
 | 152 | u32 | checksum (algorithm unknown; store, don't verify) |

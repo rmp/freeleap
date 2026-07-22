@@ -155,9 +155,15 @@ impl Device {
         let thread_stop = Arc::clone(&stop);
         let thread_stats = Arc::clone(&stats);
         let slot = Arc::clone(&self.stream_slot);
-        let join = std::thread::Builder::new()
+        // Hand the stream path to the thread over a channel *after* the
+        // spawn succeeds, so a spawn failure (resource exhaustion) can park
+        // the path back into the slot rather than dropping it and bricking
+        // future starts — mirroring the negotiate-failure branch above.
+        let (path_tx, path_rx) = std::sync::mpsc::channel::<Box<dyn StreamPath>>();
+        let join = match std::thread::Builder::new()
             .name("freeleap-stream".to_owned())
             .spawn(move || {
+                let Ok(path) = path_rx.recv() else { return };
                 stream_thread(
                     path,
                     mode,
@@ -167,8 +173,20 @@ impl Device {
                     slot,
                     buf_len,
                 )
-            })
-            .map_err(Error::Io)?;
+            }) {
+            Ok(join) => join,
+            Err(e) => {
+                *lock(&self.stream_slot) = Some(path);
+                return Err(Error::Io(e));
+            }
+        };
+        // Spawn succeeded; the thread is blocked on the channel. If the send
+        // fails the thread already died — park the path back and report it.
+        if let Err(err) = path_tx.send(path) {
+            *lock(&self.stream_slot) = Some(err.0);
+            let _ = join.join();
+            return Err(Error::Usb("stream thread failed to start".to_owned()));
+        }
         Ok(StreamHandle {
             stop,
             stats,

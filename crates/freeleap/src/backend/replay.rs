@@ -179,8 +179,17 @@ fn read_flr(path: &Path) -> Result<FlrData, Error> {
         height: u32_field(mode_json, "height")?,
         frame_interval_100ns: u32_field(mode_json, "frame_interval_100ns")?,
     };
-    if mode.interleaved_frame_len() == 0 || mode.frame_interval_100ns == 0 {
-        return Err(bad_data("degenerate mode in header"));
+    // Bound the dimensions from an untrusted header before any size math:
+    // real modes are ≤ 752×480, so an 8192 cap is generous while keeping
+    // 2*w*h far below usize::MAX (no overflow panic on a hostile file).
+    const MAX_DIM: u32 = 8192;
+    if mode.width == 0
+        || mode.height == 0
+        || mode.width > MAX_DIM
+        || mode.height > MAX_DIM
+        || mode.frame_interval_100ns == 0
+    {
+        return Err(bad_data("degenerate or oversized mode in header"));
     }
 
     let calib = match header.get("calib_hex") {

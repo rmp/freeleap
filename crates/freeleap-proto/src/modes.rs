@@ -24,8 +24,18 @@ impl VideoMode {
 
     /// Byte length of one raw interleaved frame: `2 * width * height`
     /// (one byte per camera per pixel, PROTOCOL.md §2.1).
+    ///
+    /// Computed with fully checked `u64` arithmetic and saturated so
+    /// untrusted dimensions can never overflow-panic (`2 * u32::MAX²`
+    /// exceeds even `u64::MAX`); a caller handed absurd dimensions gets
+    /// `usize::MAX`, which then fails a downstream size check cleanly rather
+    /// than aborting the process.
     pub fn interleaved_frame_len(&self) -> usize {
-        2 * self.width as usize * self.height as usize
+        let bytes = u64::from(self.width)
+            .checked_mul(u64::from(self.height))
+            .and_then(|p| p.checked_mul(2))
+            .and_then(|b| usize::try_from(b).ok());
+        bytes.unwrap_or(usize::MAX)
     }
 }
 

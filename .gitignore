@@ -8,3 +8,7 @@ __pycache__/
 *.pgm
 !fixtures/**
 .DS_Store
+
+# Compiled C example binaries (built via examples/Makefile)
+crates/freeleap-ffi/examples/replay_demo
+crates/freeleap-ffi/examples/replay_smoke

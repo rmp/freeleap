@@ -17,7 +17,7 @@
 //! ## Streaming model
 //!
 //! After commit, the bulk IN endpoint `0x83` is driven with a queue of
-//! [`QUEUE_DEPTH`] transfers kept in flight at all times: all are submitted
+//! `QUEUE_DEPTH` transfers kept in flight at all times: all are submitted
 //! on stream start and each buffer is resubmitted immediately after its
 //! completion is reaped. The queue must never go empty — at ~288 Mbps a gap
 //! with no pending transfer makes the device NAK and overflow its FIFO,

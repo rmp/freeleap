@@ -78,8 +78,11 @@ pub fn read(path: &Path) -> Result<FlrFile, CliError> {
         height: header_u32(&header, "height")?,
         frame_interval_100ns: header_u32(&header, "frame_interval_100ns")?,
     };
-    if mode.interleaved_frame_len() == 0 {
-        return Err(bad("header declares a zero-sized mode"));
+    // Bound untrusted dimensions (real modes are ≤ 752×480) so a crafted
+    // header can't declare an absurd frame size.
+    const MAX_DIM: u32 = 8192;
+    if mode.width == 0 || mode.height == 0 || mode.width > MAX_DIM || mode.height > MAX_DIM {
+        return Err(bad("header declares a zero-sized or oversized mode"));
     }
 
     let calib_blob = match header.get("calib_hex") {

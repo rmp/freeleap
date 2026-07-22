@@ -196,12 +196,40 @@ fn calibration_knock_walks_every_address_with_settle() {
 }
 
 #[test]
-fn open_first_errors_when_no_supported_device() {
-    // A replay with no supported device can't be constructed, so use a
-    // mock but request a device id that doesn't match.
-    let ctx = Context::with_backend(Box::new(MockBackend::new(small_mode(), 1)));
-    // The mock always presents a supported LMC, so open_first succeeds.
-    assert!(ctx.open_first().is_ok());
+fn open_first_errors_when_no_device_present() {
+    let ctx = Context::with_backend(Box::new(MockBackend::empty()));
+    assert!(ctx.devices().unwrap().is_empty());
+    assert!(matches!(ctx.open_first(), Err(Error::NoDevice)));
+}
+
+#[test]
+fn set_control_works_mid_stream_without_stalling_frames() {
+    // The split control/stream-path design exists so controls (exposure,
+    // gain, LEDs) can be changed live. Start a stream, then issue a control
+    // while frames flow, and assert it lands without stopping delivery.
+    let mock = MockBackend::new(small_mode(), 3);
+    let log = mock.log();
+    let ctx = Context::with_backend(Box::new(mock));
+    let mut dev = ctx.open_first().unwrap();
+
+    let (listener, grabber) = SyncFrameGrabber::pair(4);
+    let handle = dev.start(small_mode(), listener).unwrap();
+
+    // A frame arrives before the control write.
+    grabber.next_frame(Duration::from_secs(5)).unwrap();
+
+    dev.set_control(Control::ExposureUs(1234)).unwrap();
+
+    // Frames keep arriving after the control write.
+    grabber.next_frame(Duration::from_secs(5)).unwrap();
+
+    // The exact control write reached the control path.
+    let sent = log.lock().unwrap().clone();
+    assert!(
+        sent.contains(&Control::ExposureUs(1234).encode()),
+        "control write did not reach the mock control path"
+    );
+    handle.stop();
 }
 
 struct CountingListener {

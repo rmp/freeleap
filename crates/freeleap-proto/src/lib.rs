@@ -16,7 +16,7 @@
 //! * [`frame`] — deinterleaving and the embedded metadata line
 //! * [`controls`] — typed encoding of the vendor controls
 //! * [`calib`] — factory calibration blob parsing and stereo math
-//! * [`testgen`] — synthetic fixtures (behind the `testgen` feature)
+//! * `testgen` — synthetic fixtures (behind the `testgen` feature)
 //!
 //! ## Example
 //!

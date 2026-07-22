@@ -12,6 +12,11 @@ description = "C ABI (cdylib + staticlib) for the freeleap Leap Motion Controlle
 [lib]
 name = "freeleap"
 crate-type = ["cdylib", "staticlib"]
+# The lib name intentionally matches the core `freeleap` crate so the
+# artifact is libfreeleap.{a,dylib,so}. That collides in rustdoc's output
+# dir, so this crate opts out of rustdoc — its API surface is the generated
+# C header (include/freeleap.h), not Rust docs.
+doc = false
 
 [dependencies]
 freeleap = { workspace = true }

@@ -212,4 +212,100 @@ mod tests {
         };
         assert_eq!(disparity_to_gray(&d), vec![255, 0, 255]);
     }
+
+    /// End-to-end pipeline against a scene of KNOWN depth: build a real
+    /// `StereoRectifier` from a calibration, synthesize a fronto-parallel
+    /// textured plane observed by both cameras, then run the assembled
+    /// chain `rectify → block-match → reproject` and assert the recovered
+    /// metric Z. A sign/convention error anywhere between rectification,
+    /// disparity, and the Q reprojection (left/right swap, disparity sign,
+    /// wrong baseline) would move the recovered Z off the target.
+    ///
+    /// Distortion and rotation are zeroed so the synthetic images are exact
+    /// (rectification is the identity); the disparity is derived from the
+    /// rectifier's OWN Q so the test is self-consistent with production math.
+    #[test]
+    fn end_to_end_depth_of_known_plane() {
+        use crate::stereo::BlockMatcher;
+        use freeleap_proto::calib::{CameraCalib, DeviceCalibration};
+        use freeleap_proto::frame::StereoFrame;
+
+        let undistorted = |c: CameraCalib| CameraCalib {
+            radial_undistort: [0.0; 6],
+            tangential: (0.0, 0.0),
+            cayley: [0.0; 3],
+            ..c
+        };
+        // Both cameras share identical intrinsics so the shared rectified
+        // matrix equals each camera matrix and rectification is a true
+        // identity — otherwise resampling to a mean matrix would rescale the
+        // synthesized disparity. (Per-camera-intrinsic rectification is
+        // covered by rectify.rs's known-value map tests.)
+        let s = freeleap_proto::testgen::sample_calibration();
+        let cam = undistorted(s.left);
+        let calib = DeviceCalibration {
+            left: cam,
+            right: cam,
+            ..s
+        };
+
+        let (w, h) = (200u32, 60u32);
+        let rectifier = StereoRectifier::new(&calib, w, h).unwrap();
+        // Recover the rectified fx and baseline the pipeline actually uses.
+        let fx = rectifier.q[2][3];
+        let baseline = 1.0 / rectifier.q[3][2];
+        let target_z = 500.0f64;
+        let disparity = fx * baseline / target_z; // px, ground truth
+
+        // Deterministic non-repetitive texture in pixel units.
+        let tex = |x: f64, y: f64| -> u8 {
+            let v = 128.0
+                + 50.0 * (0.55 * x + 0.30 * y).sin()
+                + 40.0 * (0.21 * x - 0.35 * y + 1.0).sin();
+            v.round().clamp(0.0, 255.0) as u8
+        };
+        // left[x] = tex(x); right[x] = tex(x + d) so that right[x-d]=left[x],
+        // matching the block matcher's convention (left x ↔ right x-d).
+        let mut left = Vec::with_capacity((w * h) as usize);
+        let mut right = Vec::with_capacity((w * h) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                left.push(tex(f64::from(x), f64::from(y)));
+                right.push(tex(f64::from(x) + disparity, f64::from(y)));
+            }
+        }
+        let frame = StereoFrame {
+            width: w,
+            height: h,
+            left,
+            right,
+            meta: freeleap_proto::frame::EmbeddedLine {
+                dark_frame_label: 0,
+                exposure: 0,
+                gain: 0,
+            },
+            pts: None,
+        };
+
+        let rect = rectifier.rectify(&frame);
+        let matcher = BlockMatcher {
+            num_disparities: 64,
+            ..BlockMatcher::default()
+        };
+        let dmap = matcher.compute(&rect);
+        let points = disparity_to_points(&dmap, &rectifier);
+        assert!(
+            points.len() > 500,
+            "too few reconstructed points: {}",
+            points.len()
+        );
+
+        let mut zs: Vec<f64> = points.iter().map(|p| f64::from(p[2])).collect();
+        zs.sort_by(|a, b| a.total_cmp(b));
+        let median_z = zs[zs.len() / 2];
+        assert!(
+            (median_z - target_z).abs() / target_z < 0.02,
+            "median Z {median_z:.1} mm not within 2% of {target_z} mm (disparity {disparity:.2}px)"
+        );
+    }
 }

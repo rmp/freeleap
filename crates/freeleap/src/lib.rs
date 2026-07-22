@@ -81,7 +81,8 @@ pub struct DeviceInfo {
     pub serial: Option<String>,
     /// Human-readable bus location ("bus 1 addr 4", "replay", …).
     pub bus_info: String,
-    /// Backend-specific stable identifier ("usb:<bus>:<addr>", "replay:<path>").
+    /// Backend-specific stable identifier (`usb:<bus>:<addr>`,
+    /// `replay:<path>`).
     pub backend_id: String,
 }
 

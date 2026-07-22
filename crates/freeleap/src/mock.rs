@@ -29,6 +29,8 @@ struct MockShared {
 pub(crate) struct MockBackend {
     info: DeviceInfo,
     shared: Arc<MockShared>,
+    /// When false, [`Backend::enumerate`] reports no devices.
+    present: bool,
 }
 
 impl MockBackend {
@@ -40,6 +42,13 @@ impl MockBackend {
             .collect();
         let calib = Some(testgen::calibration_blob(&testgen::sample_calibration()));
         Self::with_parts(frames, calib, 4096)
+    }
+
+    /// A backend that enumerates no devices (for the `NoDevice` path).
+    pub(crate) fn empty() -> Self {
+        let mut b = Self::with_parts(Vec::new(), None, 4096);
+        b.present = false;
+        b
     }
 
     fn with_parts(frames: Vec<Vec<u8>>, calib: Option<[u8; BLOB_LEN]>, payload_size: u32) -> Self {
@@ -59,6 +68,7 @@ impl MockBackend {
                 log: Arc::new(Mutex::new(Vec::new())),
                 payload_size,
             }),
+            present: true,
         }
     }
 
@@ -70,7 +80,11 @@ impl MockBackend {
 
 impl Backend for MockBackend {
     fn enumerate(&self) -> Result<Vec<DeviceInfo>, Error> {
-        Ok(vec![self.info.clone()])
+        if self.present {
+            Ok(vec![self.info.clone()])
+        } else {
+            Ok(Vec::new())
+        }
     }
 
     fn open(&self, info: &DeviceInfo) -> Result<Box<dyn DeviceHandle>, Error> {
