@@ -1,9 +1,12 @@
 # freeleap
 
-Open-source, cross-platform (Linux / Windows / macOS) userspace driver and
-application framework for the original **Leap Motion Controller**. Written in
-Rust, licensed Apache-2.0, implemented **clean-room** from protocol facts only
-(see [`PROTOCOL.md`](PROTOCOL.md) and the [clean-room policy](CONTRIBUTING.md)).
+Highly experimental, open-source, cross-platform (Linux / Windows /
+macOS) userspace driver and application framework for the original
+**Leap Motion Controller**.
+
+Written in Rust, licensed Apache-2.0, implemented **clean-room** from
+protocol facts only (see [`PROTOCOL.md`](PROTOCOL.md) and the
+[clean-room policy](CONTRIBUTING.md)).
 
 ## Why this exists
 
