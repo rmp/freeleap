@@ -112,7 +112,8 @@ impl Recorder {
                 got: frame.data.len(),
             }));
         }
-        self.out.write_all(&(frame.data.len() as u32).to_le_bytes())?;
+        self.out
+            .write_all(&(frame.data.len() as u32).to_le_bytes())?;
         self.out.write_all(&frame.data)?;
         Ok(())
     }
@@ -183,9 +184,10 @@ fn read_flr(path: &Path) -> Result<FlrData, Error> {
     }
 
     let calib = match header.get("calib_hex") {
-        Some(v) => Some(parse_hex_blob(v.as_str().ok_or_else(|| {
-            bad_data("calib_hex must be a string")
-        })?)?),
+        Some(v) => Some(parse_hex_blob(
+            v.as_str()
+                .ok_or_else(|| bad_data("calib_hex must be a string"))?,
+        )?),
         None => None,
     };
 
@@ -196,9 +198,8 @@ fn read_flr(path: &Path) -> Result<FlrData, Error> {
         if bytes.len() - off < 4 {
             return Err(bad_data("truncated chunk length"));
         }
-        let clen =
-            u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
-                as usize;
+        let clen = u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+            as usize;
         off += 4;
         if clen != frame_len {
             return Err(bad_data(format!(
@@ -214,7 +215,11 @@ fn read_flr(path: &Path) -> Result<FlrData, Error> {
     if frames.is_empty() {
         return Err(bad_data("recording contains no frames"));
     }
-    Ok(FlrData { mode, calib, frames })
+    Ok(FlrData {
+        mode,
+        calib,
+        frames,
+    })
 }
 
 /// Backend that replays a `.flr` recording as a virtual LMC.

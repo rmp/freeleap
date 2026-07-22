@@ -111,6 +111,7 @@ fn run(replay: Option<PathBuf>) -> Result<(), ViewerError> {
         block_size: 9,
         min_disparity: 0,
         num_disparities: 64,
+        ..BlockMatcher::default()
     };
 
     let (listener, grabber) = SyncFrameGrabber::pair(4);
@@ -216,7 +217,8 @@ fn handle_keys(
     state: &mut State,
     have_rectifier: bool,
 ) -> bool {
-    if window.is_key_pressed(Key::Q, KeyRepeat::No) || window.is_key_pressed(Key::Escape, KeyRepeat::No)
+    if window.is_key_pressed(Key::Q, KeyRepeat::No)
+        || window.is_key_pressed(Key::Escape, KeyRepeat::No)
     {
         return true;
     }

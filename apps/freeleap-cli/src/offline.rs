@@ -3,8 +3,9 @@
 
 use std::path::Path;
 
-use freeleap_geom::{disparity_to_gray, disparity_to_points, write_ply, BlockMatcher,
-    StereoRectifier};
+use freeleap_geom::{
+    disparity_to_gray, disparity_to_points, write_ply, BlockMatcher, StereoRectifier,
+};
 use freeleap_proto::frame::{deinterleave, StereoFrame};
 use freeleap_proto::stream::RawFrame;
 
@@ -108,6 +109,7 @@ pub fn depth(path: &Path, output: &Path, frame: usize, png: Option<&Path>) -> Re
         block_size: 9,
         min_disparity: 0,
         num_disparities: 64,
+        ..BlockMatcher::default()
     };
     let disparity = matcher.compute(&rectified);
     let valid = disparity.data.iter().filter(|d| !d.is_nan()).count();

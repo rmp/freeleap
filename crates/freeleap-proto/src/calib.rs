@@ -518,6 +518,9 @@ fn check_fit(
 }
 
 #[cfg(test)]
+// Matrix identity/orthonormality checks read most clearly with explicit
+// row/column indices; the range-loop lint would only obscure them.
+#[allow(clippy::needless_range_loop)]
 mod tests {
     use super::*;
     use crate::testgen;

@@ -19,5 +19,8 @@ freeleap = { workspace = true }
 # SPEC.md wants pyo3/numpy pinned in [workspace.dependencies]; the root
 # manifest is owned by the integrator, so until it grows those entries the
 # version-locked pair (pyo3 0.24 <-> numpy 0.24) is pinned here.
-pyo3 = { version = "0.24", features = ["extension-module"] }
+# abi3-py39: build against CPython's stable ABI (≥ 3.9) so one wheel runs on
+# every newer Python — including interpreters newer than this PyO3 release's
+# nominal maximum (e.g. 3.14), which otherwise fails the version check.
+pyo3 = { version = "0.24", features = ["extension-module", "abi3-py39"] }
 numpy = "0.24"

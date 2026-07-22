@@ -158,7 +158,15 @@ impl Device {
         let join = std::thread::Builder::new()
             .name("freeleap-stream".to_owned())
             .spawn(move || {
-                stream_thread(path, mode, listener, thread_stop, thread_stats, slot, buf_len)
+                stream_thread(
+                    path,
+                    mode,
+                    listener,
+                    thread_stop,
+                    thread_stats,
+                    slot,
+                    buf_len,
+                )
             })
             .map_err(Error::Io)?;
         Ok(StreamHandle {

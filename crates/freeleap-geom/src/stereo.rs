@@ -77,7 +77,6 @@ impl BlockMatcher {
                 b
             }
         };
-        let half = block / 2;
         let nd = self.num_disparities.max(1) as usize;
         let min_d = self.min_disparity as usize;
         if w < block + min_d || h < block || rect.left.len() < w * h || rect.right.len() < w * h {
@@ -129,7 +128,12 @@ impl BlockMatcher {
                 }
 
                 // Uniqueness: best must beat the runner-up outside ±1
-                // disparity by the configured margin.
+                // disparity by the configured margin. If there is no
+                // runner-up at all (only one searchable disparity, e.g. at
+                // the image edge where the search range is truncated) the
+                // match is unverifiable, so it is invalidated rather than
+                // trusted — otherwise a flat/ambiguous region would leak a
+                // spurious disparity through the edge columns.
                 if self.uniqueness_percent > 0 {
                     let mut second = u32::MAX;
                     for di in 0..nd {
@@ -141,12 +145,12 @@ impl BlockMatcher {
                             second = c;
                         }
                     }
-                    if second != u32::MAX {
-                        let margin_ok = u64::from(second) * 100
+                    let margin_ok = second != u32::MAX
+                        && second > best
+                        && u64::from(second) * 100
                             >= u64::from(best) * (100 + u64::from(self.uniqueness_percent));
-                        if second <= best || !margin_ok {
-                            continue;
-                        }
+                    if !margin_ok {
+                        continue;
                     }
                 }
 
@@ -258,12 +262,17 @@ mod tests {
         }
     }
 
-    fn central_errors(d: &DisparityMap, truth: f64, margin: usize) -> (Vec<f64>, usize) {
+    /// Collect disparity errors over an interior region, excluding `mx`
+    /// columns at each side (must clear the truncated disparity search near
+    /// the left edge) and `my` rows at top/bottom (must clear the SAD
+    /// half-window). Images here are wide but short, so the two margins
+    /// differ.
+    fn central_errors(d: &DisparityMap, truth: f64, mx: usize, my: usize) -> (Vec<f64>, usize) {
         let (w, h) = (d.width as usize, d.height as usize);
         let mut errs = Vec::new();
         let mut total = 0usize;
-        for y in margin..h - margin {
-            for x in margin..w - margin {
+        for y in my..h - my {
+            for x in mx..w - mx {
                 total += 1;
                 let v = d.data[y * w + x];
                 if v.is_finite() {
@@ -290,7 +299,7 @@ mod tests {
         };
         let d = m.compute(&pair);
         assert_eq!((d.width, d.height), (200, 60));
-        let (errs, total) = central_errors(&d, truth, 40);
+        let (errs, total) = central_errors(&d, truth, 40, 8);
         assert!(
             errs.len() * 10 >= total * 9,
             "only {}/{} central pixels valid",
@@ -309,7 +318,7 @@ mod tests {
             ..BlockMatcher::default()
         };
         let d = m.compute(&pair);
-        let (errs, total) = central_errors(&d, truth, 30);
+        let (errs, total) = central_errors(&d, truth, 20, 8);
         assert!(errs.len() * 10 >= total * 8);
         let med = median(errs);
         assert!(med < 0.3, "median subpixel error {med}");
@@ -325,7 +334,7 @@ mod tests {
             ..BlockMatcher::default()
         };
         let d = m.compute(&pair);
-        let (errs, _) = central_errors(&d, truth, 30);
+        let (errs, _) = central_errors(&d, truth, 24, 8);
         assert!(!errs.is_empty());
         assert!(median(errs) < 0.2);
     }
@@ -357,7 +366,7 @@ mod tests {
             ..BlockMatcher::default()
         };
         let d = m.compute(&pair);
-        let (errs, _) = central_errors(&d, truth, 25);
+        let (errs, _) = central_errors(&d, truth, 20, 8);
         assert!(!errs.is_empty());
         assert!(median(errs) < 0.2);
     }

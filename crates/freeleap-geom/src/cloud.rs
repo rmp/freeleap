@@ -20,12 +20,7 @@ pub fn disparity_to_points(d: &DisparityMap, rectifier: &StereoRectifier) -> Vec
         if !disp.is_finite() {
             continue;
         }
-        let v = [
-            (i % w) as f64,
-            (i / w) as f64,
-            f64::from(disp),
-            1.0,
-        ];
+        let v = [(i % w) as f64, (i / w) as f64, f64::from(disp), 1.0];
         let mut o = [0.0f64; 4];
         for (or, qr) in o.iter_mut().zip(q) {
             *or = qr[0] * v[0] + qr[1] * v[1] + qr[2] * v[2] + qr[3];

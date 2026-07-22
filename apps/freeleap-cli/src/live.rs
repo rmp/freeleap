@@ -49,11 +49,23 @@ pub fn info(replay: &Option<PathBuf>) -> Result<(), CliError> {
     let d = devices
         .first()
         .ok_or_else(|| CliError::Usage("no device found".into()))?;
-    println!("device   : {} ({:04x}:{:04x})", d.model.name(), d.vid, d.pid);
+    println!(
+        "device   : {} ({:04x}:{:04x})",
+        d.model.name(),
+        d.vid,
+        d.pid
+    );
     println!("serial   : {}", d.serial.as_deref().unwrap_or("-"));
     println!("bus      : {}", d.bus_info);
     println!("backend  : {}", d.backend_id);
-    println!("supported: {}", if d.model.is_supported() { "yes" } else { "no (enumerate-only)" });
+    println!(
+        "supported: {}",
+        if d.model.is_supported() {
+            "yes"
+        } else {
+            "no (enumerate-only)"
+        }
+    );
     println!();
     println!("video modes (UVC format 1, interleaved stereo, 2 bytes/pixel):");
     println!("  index  resolution   fps    frame bytes");
@@ -110,7 +122,10 @@ pub fn calib(replay: &Option<PathBuf>, json: bool, raw: Option<&Path>) -> Result
             "  tangential : p1={:.6} p2={:.6}",
             cam.tangential.0, cam.tangential.1
         );
-        println!("  radial k1-6: {:?} (undistort direction)", cam.radial_undistort);
+        println!(
+            "  radial k1-6: {:?} (undistort direction)",
+            cam.radial_undistort
+        );
         println!("  cayley     : {:?}", cam.cayley);
     }
     println!("checksum: {:#010x} (stored, not verified)", c.checksum);
@@ -163,11 +178,7 @@ pub fn record(replay: &Option<PathBuf>, opts: RecordOpts) -> Result<(), CliError
         }
     };
 
-    let mut recorder = Recorder::create(
-        &opts.output,
-        &mode,
-        calib_blob.as_ref().map(|b| &b[..]),
-    )?;
+    let mut recorder = Recorder::create(&opts.output, &mode, calib_blob.as_ref().map(|b| &b[..]))?;
 
     let (listener, grabber) = SyncFrameGrabber::pair(8);
     let handle = device.start(mode, listener)?;
@@ -218,11 +229,7 @@ pub fn record(replay: &Option<PathBuf>, opts: RecordOpts) -> Result<(), CliError
 }
 
 /// `fleap stream --stats [--seconds N]` — stream and print running stats.
-pub fn stream(
-    replay: &Option<PathBuf>,
-    stats: bool,
-    seconds: Option<f64>,
-) -> Result<(), CliError> {
+pub fn stream(replay: &Option<PathBuf>, stats: bool, seconds: Option<f64>) -> Result<(), CliError> {
     let mode = pick_mode(replay, "")?;
     let ctx = context(replay)?;
     let mut device = ctx.open_first()?;

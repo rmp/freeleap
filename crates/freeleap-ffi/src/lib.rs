@@ -300,7 +300,8 @@ pub struct fl_stream_stats {
 
 /// Frame callback: invoked on an internal stream thread for every completed
 /// frame. See the crate-level "Frame callback validity rules".
-pub type fl_frame_cb = Option<unsafe extern "C" fn(frame: *const fl_stereo_frame, user: *mut c_void)>;
+pub type fl_frame_cb =
+    Option<unsafe extern "C" fn(frame: *const fl_stereo_frame, user: *mut c_void)>;
 
 // ---------------------------------------------------------------------------
 // Conversion helpers (pure Rust, safe)
@@ -353,7 +354,11 @@ fn device_info_from_c(info: &fl_device_info) -> DeviceInfo {
         model: DeviceModel::from_ids(info.vid, info.pid),
         vid: info.vid,
         pid: info.pid,
-        serial: if serial.is_empty() { None } else { Some(serial) },
+        serial: if serial.is_empty() {
+            None
+        } else {
+            Some(serial)
+        },
         bus_info: read_fixed(&info.bus_info),
         backend_id: read_fixed(&info.backend_id),
     }

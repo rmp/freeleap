@@ -55,6 +55,7 @@ pub(crate) mod mock;
 #[cfg(test)]
 mod tests;
 
+pub use backend::replay::{Recorder, ReplayBackend};
 pub use backend::{Backend, ControlPath, DeviceHandle, StreamPath};
 pub use device::{Device, FrameListener, StreamHandle};
 pub use error::Error;

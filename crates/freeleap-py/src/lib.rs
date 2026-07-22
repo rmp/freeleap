@@ -20,9 +20,7 @@ use std::time::Duration;
 
 use numpy::ndarray::Array2;
 use numpy::{IntoPyArray, PyArray2};
-use pyo3::exceptions::{
-    PyOSError, PyRuntimeError, PyStopIteration, PyTimeoutError, PyValueError,
-};
+use pyo3::exceptions::{PyOSError, PyRuntimeError, PyStopIteration, PyTimeoutError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -315,7 +313,11 @@ fn replay(path: PathBuf) -> PyResult<Context> {
 }
 
 #[pymodule]
-fn freeleap(m: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pyo3(name = "freeleap")]
+// The Python module is `freeleap`, but the Rust function can't be — that
+// would shadow the `freeleap` core crate this module is built from. `name`
+// sets the `PyInit_freeleap` symbol maturin expects.
+fn freeleap_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Context>()?;
     m.add_class::<Device>()?;
     m.add_class::<Stream>()?;

@@ -14,7 +14,9 @@ fn fixture() -> PathBuf {
 }
 
 fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("freeleap-cli-int-tests").join(name);
+    let dir = std::env::temp_dir()
+        .join("freeleap-cli-int-tests")
+        .join(name);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -38,7 +40,10 @@ fn play_stats_decodes_the_fixture() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(stdout.contains("640x120"), "missing mode line:\n{stdout}");
-    assert!(stdout.contains("5 frame(s)"), "missing frame count:\n{stdout}");
+    assert!(
+        stdout.contains("5 frame(s)"),
+        "missing frame count:\n{stdout}"
+    );
     assert!(
         stdout.contains("calibration embedded"),
         "fixture calibration not reported:\n{stdout}"
@@ -50,7 +55,9 @@ fn play_stats_decodes_the_fixture() {
     // --stats prints one table row per frame.
     for i in 0..5 {
         assert!(
-            stdout.lines().any(|l| l.trim_start().starts_with(&format!("{i} "))),
+            stdout
+                .lines()
+                .any(|l| l.trim_start().starts_with(&format!("{i} "))),
             "missing per-frame row {i}:\n{stdout}"
         );
     }
