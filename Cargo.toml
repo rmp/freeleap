@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/freeleap-proto",
+    "crates/freeleap",
+    "crates/freeleap-geom",
+    "crates/freeleap-ffi",
+    "crates/freeleap-py",
+    "apps/freeleap-cli",
+    "apps/freeleap-viewer",
+]
+default-members = [
+    "crates/freeleap-proto",
+    "crates/freeleap",
+    "crates/freeleap-geom",
+    "crates/freeleap-ffi",
+    "apps/freeleap-cli",
+    "apps/freeleap-viewer",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/rmp/freeleap"
+rust-version = "1.85"
+
+[workspace.dependencies]
+freeleap-proto = { path = "crates/freeleap-proto" }
+freeleap = { path = "crates/freeleap" }
+freeleap-geom = { path = "crates/freeleap-geom" }
+thiserror = "2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+crossbeam-channel = "0.5"
