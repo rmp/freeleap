@@ -1,5 +1,6 @@
 [package]
 name = "freeleap-cli"
+description = "fleap — command-line tool for the freeleap Leap Motion Controller driver"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +8,21 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+clap = { version = "4.6", features = ["derive"] }
+env_logger = "0.11"
+freeleap = { workspace = true }
+freeleap-geom = { workspace = true }
+# `testgen` is used at runtime to re-serialize a parsed calibration back into
+# the 156-byte blob form (`fleap calib --raw`, embedding calibration into
+# recordings) and by the fixture-generator example.
+freeleap-proto = { workspace = true, features = ["testgen"] }
+log = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
 
 [[bin]]
 name = "fleap"
 path = "src/main.rs"
+
+[[example]]
+name = "gen_fixtures"

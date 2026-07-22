@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # fmt + clippy + build + test on all three platforms.
+  #
+  # All cargo commands operate on the workspace default members, which
+  # exclude freeleap-py (built separately by the `python` job below) —
+  # do NOT add --workspace here.
+  #
+  # freeleap-viewer is build-only in practice: it has no runnable test on a
+  # headless runner (no display), but `cargo build`/`cargo clippy` cover it.
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # minifb (freeleap-viewer) needs native X11/Wayland/xkbcommon dev
+      # packages on a bare Linux runner.
+      - name: Install minifb native dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo build
+        run: cargo build
+
+      - name: cargo test
+        run: cargo test
+
+  # Compile and run the C smoke example against the staticlib (Linux only).
+  ffi-c-example:
+    name: ffi C example (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build freeleap-ffi staticlib
+        run: cargo build -p freeleap-ffi --release
+
+      - name: Compile C smoke example
+        run: |
+          cc crates/freeleap-ffi/examples/replay_smoke.c \
+            -Icrates/freeleap-ffi/include \
+            target/release/libfreeleap.a \
+            -lpthread -ldl -lm \
+            -o replay_smoke
+
+      - name: Run C smoke example against the committed fixture
+        run: ./replay_smoke fixtures/tiny.flr
+
+  # Build the Python wheel with maturin and smoke-test the import
+  # (ubuntu only; freeleap-py is not a default workspace member).
+  python:
+    name: python wheel (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build wheel
+        run: pipx run maturin build -m crates/freeleap-py/Cargo.toml
+
+      - name: Install wheel
+        run: pip install target/wheels/*.whl
+
+      - name: Import smoke test
+        run: python -c "import freeleap; print(freeleap.__name__)"

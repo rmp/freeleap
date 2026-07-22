@@ -5,5 +5,16 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+description = "C ABI (cdylib + staticlib) for the freeleap Leap Motion Controller driver"
+
+# This crate owns the `libfreeleap` artifact name (cdylib + staticlib); the
+# core crate only ever produces an rlib, so the filenames do not collide.
+[lib]
+name = "freeleap"
+crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
+freeleap = { workspace = true }
+
+[build-dependencies]
+cbindgen = "0.29"

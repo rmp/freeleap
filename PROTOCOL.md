@@ -133,7 +133,7 @@ Control-transfer addressing for VC-interface unit/terminal controls:
 | PU `PU_GAMMA_CONTROL` (0x09), 2 bytes | PU 5 | **Gamma enable** | 0 = linear, nonzero = ≈√ response |
 | PU `PU_WHITE_BALANCE_TEMPERATURE_CONTROL` (0x0A), 2 bytes | PU 5 | **Dark-frame interval** N | 0 = never dark, 1 = always dark, N ≥ 2 = one LED-off frame every N frames |
 | PU `PU_CONTRAST_CONTROL` (0x03), 2 bytes | PU 5 | **Packed selector** (§4.1) | `(selector & 0x3F) \| (value << 6)` |
-| PU `PU_SHARPNESS_CONTROL` (0x0E), 2 bytes | PU 5 | **Calibration address** (write) | §5 |
+| PU `PU_SHARPNESS_CONTROL` (0x08), 2 bytes | PU 5 | **Calibration address** (write) | §5 |
 | PU `PU_SATURATION_CONTROL` (0x07), 2 bytes | PU 5 | **Calibration data byte** (read) | §5 |
 
 Setting any control not listed here is undefined behavior on this firmware.
@@ -149,7 +149,7 @@ Setting any control not listed here is undefined behavior on this firmware.
 | 2 | Left LED | 0/1 |
 | 3 | Center LED | 0/1 |
 | 4 | Right LED | 0/1 |
-| 5 | Vertical center adjust | value |
+| 5 | Vertical center adjust | value, **0 … 1023** (10 bits; larger values would shift into / wrap over the selector bits of the 16-bit control — implementations must clamp or reject) |
 | 6 | Vertical zoom — **crashes current firmware; device requires replug. Never send.** | — |
 
 Reading Contrast returns the last value written (not per-selector state).
@@ -207,15 +207,29 @@ cx = 320 + offset.x
 cy = (240 + offset.y) * aspect
 ```
 
-(Note: `cx` is *not* scaled for 752-wide modes in the reference
-implementation; the 640-wide crop shares the optical center. For 752-wide
-modes add (752−640)/2 = 56 px to `cx` — mark this heuristic clearly and
-verify on hardware.)
+This formula is **normative for all widths**, including 752-wide modes: the
+reference implementation applies `cx = 320 + offset.x` with no
+width-dependent shift even when capturing at the default 752×480, and its
+rectification is correct on hardware with that convention. (A hypothesis
+that the 640-wide modes are a centered crop — which would imply adding
+(752−640)/2 = 56 px to `cx` at 752 — is unverified; do **not** implement it.
+It may be revisited only as an opt-in flag after hardware verification.)
 
 ### 5.2 Radial distortion direction
 
 The stored k1…k6 express the **undistort** direction of the OpenCV rational
-model `kr(r²) = (1 + k1·r² + k2·r⁴ + k3·r⁶) / (1 + k4·r² + k5·r⁶ + k6·r⁶)`.
+model
+
+```
+kr(r²) = (1 + k1·r² + k2·r⁴ + k3·r⁶) / (1 + k4·r² + k5·r⁴ + k6·r⁶)
+```
+
+equivalently, in Horner form with `s = r²`:
+
+```
+kr(s) = (1 + s·(k1 + s·(k2 + s·k3))) / (1 + s·(k4 + s·(k5 + s·k6)))
+```
+
 To obtain coefficients usable in a forward (distorting) rectification map,
 fit the inverse numerically: sample the monotonic warp
 `f(x) = x · kr(x)³` (fallback `x · kr(x)²` if the fit diverges) over
@@ -223,6 +237,13 @@ fit the inverse numerically: sample the monotonic warp
 model shape to the swapped (y, x) data. Tangential p1, p2 pass through
 unchanged. Final 8-element distortion vector (OpenCV ordering):
 `[k1', k2', p1, p2, k3', k4', k5', k6']`.
+
+Note the `x · kr(x)³` form above is **only the fitting target** for the
+numeric inversion. When *applying* the fitted forward coefficients (e.g. in
+a rectification map), use the standard OpenCV convention: for a normalized
+point `(x, y)` with `r² = x² + y²`,
+`x' = x·kr(r²) + 2·p1·x·y + p2·(r² + 2·x²)` and
+`y' = y·kr(r²) + p1·(r² + 2·y²) + 2·p2·x·y`.
 
 ### 5.3 Extrinsic rotation (Cayley transform)
 
@@ -239,6 +260,14 @@ R  = (1/d) · [ 1+x²−y²−z²   2xy−2z       2zx+2y
 Applying each camera's R as the rectification rotation (with its own K and
 distortion) row-aligns the stereo pair; depth then follows from
 `Z = fx · baseline / disparity`.
+
+**Rotation direction when building a dst→src rectify map**: `R` here is the
+rectification rotation in the `cv2.initUndistortRectifyMap` sense, and
+OpenCV applies **R⁻¹** to each destination ray when constructing the map.
+An implementation building the map directly must therefore rotate each
+destination ray by `R⁻¹ = Rᵀ` (R is orthonormal) — equivalently by
+`Cayley(+(r1, r2, r3))`, since `Cayley(−p) = Cayley(p)⁻¹` — before
+distorting and projecting back through K.
 
 ## 6. Sources
 

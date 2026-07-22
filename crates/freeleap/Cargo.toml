@@ -1,9 +1,26 @@
 [package]
 name = "freeleap"
+description = "Core library for the freeleap Leap Motion Controller driver: backends, devices, streaming"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+default = []
+# Hotplug watching (Context::watch) via enumerate-diff polling.
+hotplug = []
+# macOS AVFoundation cooperative backend — stub only for now.
+avf = []
+
 [dependencies]
+freeleap-proto = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+serde_json = { workspace = true }
+crossbeam-channel = { workspace = true }
+nusb = "0.2"
+
+[dev-dependencies]
+freeleap-proto = { workspace = true, features = ["testgen"] }

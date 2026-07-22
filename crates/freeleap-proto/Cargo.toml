@@ -1,9 +1,22 @@
 [package]
 name = "freeleap-proto"
+description = "Pure protocol logic for the Leap Motion Controller (no I/O, no USB)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[features]
+# Expose the `testgen` module (synthetic frames, payload streams, calibration
+# blobs, `.flr` writer) to other crates' tests.
+testgen = []
+
 [dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[[example]]
+name = "gen_tiny_flr"
+required-features = ["testgen"]

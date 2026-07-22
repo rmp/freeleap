@@ -1,0 +1,26 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "freeleap"
+description = "Python bindings for freeleap, an open-source Leap Motion Controller driver"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = ["numpy>=1.21"]
+dynamic = ["version"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Multimedia :: Video :: Capture",
+]
+
+[project.urls]
+Repository = "https://github.com/rmp/freeleap"
+
+[tool.maturin]
+# The cdylib is built as libfreeleap_py.* to avoid clashing with the core
+# rlib and the C-ABI cdylib; maturin renames it so `import freeleap` works.
+module-name = "freeleap"

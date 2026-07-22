@@ -1,0 +1,15 @@
+freeleap
+Copyright 2026 The freeleap contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product is a clean-room implementation of the USB protocol of the
+Leap Motion Controller, written from independently documented protocol
+facts (see PROTOCOL.md). It contains no code from Leap Motion / Ultraleap
+(including the "leapuvc" repository, distributed under a proprietary SDK
+Agreement) and no code from the GPL-3.0 OpenLeap project. Those sources
+were consulted for non-copyrightable protocol facts only.
+
+"Leap Motion" and "Ultraleap" are trademarks of their respective owners.
+This project is not affiliated with, endorsed by, or supported by
+Leap Motion, Ultraleap, ROLI, or SIM IP.

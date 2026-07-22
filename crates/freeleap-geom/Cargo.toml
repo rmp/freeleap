@@ -1,5 +1,6 @@
 [package]
 name = "freeleap-geom"
+description = "V1 stereo geometry for the Leap Motion Controller: undistort, rectify, block-match depth"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,3 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+freeleap-proto = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+freeleap-proto = { workspace = true, features = ["testgen"] }

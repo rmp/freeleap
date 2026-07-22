@@ -5,5 +5,19 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+description = "Python bindings (PyO3 + numpy) for the freeleap Leap Motion Controller driver"
+
+# Never `freeleap`: the workspace target dir already produces libfreeleap.*
+# from the core rlib and the ffi cdylib/staticlib. maturin renames the
+# module to `freeleap` via [tool.maturin] module-name in pyproject.toml.
+[lib]
+name = "freeleap_py"
+crate-type = ["cdylib"]
 
 [dependencies]
+freeleap = { workspace = true }
+# SPEC.md wants pyo3/numpy pinned in [workspace.dependencies]; the root
+# manifest is owned by the integrator, so until it grows those entries the
+# version-locked pair (pyo3 0.24 <-> numpy 0.24) is pinned here.
+pyo3 = { version = "0.24", features = ["extension-module"] }
+numpy = "0.24"

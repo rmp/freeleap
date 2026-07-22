@@ -1,0 +1,30 @@
+# freeleap — udev rules for Leap Motion / Ultraleap devices.
+#
+# Install:
+#   sudo cp 70-freeleap.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+# then unplug and replug the device.
+#
+# TAG+="uaccess" grants access to the active local (logind) seat via an ACL;
+# no group membership is needed (the old "plugdev" group is deprecated).
+# The uaccess tag is processed by systemd's 73-seat-late.rules, so this file
+# MUST sort before it — keep the "70-" prefix.
+#
+# Headless systems have no active seat; there, replace uaccess with e.g.
+#   MODE="0660", GROUP="<yourgroup>"
+
+# Leap Motion Controller (original) — fully supported
+SUBSYSTEM=="usb", ATTRS{idVendor}=="f182", ATTRS{idProduct}=="0003", TAG+="uaccess"
+
+# Cypress FX3 bootloader — the LMC in a recoverable bricked/DFU state
+# (see docs/firmware.md)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="04b4", ATTRS{idProduct}=="00f3", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="04b4", ATTRS{idProduct}=="4720", TAG+="uaccess"
+
+# Ultraleap devices — enumerate-only support
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2936", ATTRS{idProduct}=="1102", TAG+="uaccess"  # Dragonfly
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2936", ATTRS{idProduct}=="1201", TAG+="uaccess"  # Nightcrawler
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2936", ATTRS{idProduct}=="1202", TAG+="uaccess"  # Rigel
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2936", ATTRS{idProduct}=="1203", TAG+="uaccess"  # SIR170
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2936", ATTRS{idProduct}=="1204", TAG+="uaccess"  # 3Di
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2936", ATTRS{idProduct}=="1206", TAG+="uaccess"  # Leap Motion Controller 2

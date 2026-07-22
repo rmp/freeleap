@@ -1,5 +1,6 @@
 [package]
 name = "freeleap-viewer"
+description = "Minimal side-by-side stereo viewer for the freeleap driver"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,3 +8,11 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+env_logger = "0.11"
+freeleap = { workspace = true }
+freeleap-geom = { workspace = true }
+freeleap-proto = { workspace = true }
+log = { workspace = true }
+minifb = "0.28"
+serde_json = { workspace = true }
+thiserror = { workspace = true }
