@@ -25,14 +25,18 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2::runtime::Bool;
 use objc2::runtime::NSObjectProtocol;
 use objc2::runtime::ProtocolObject;
 use objc2::{define_class, msg_send, AnyThread, DeclaredClass};
 use objc2_av_foundation::{
-    AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceInput, AVCaptureOutput, AVCaptureSession,
+    AVAuthorizationStatus, AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceInput,
+    AVCaptureOutput, AVCaptureSession, AVCaptureSessionPresetInputPriority,
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaTypeVideo,
 };
+use objc2_core_foundation::{kCFRunLoopDefaultMode, CFRunLoop};
 use objc2_core_media::CMSampleBuffer;
 use objc2_core_video::{
     CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight,
@@ -105,6 +109,13 @@ impl FrameQueue {
         drop(g);
         self.cv.notify_all();
     }
+    /// Clear the stopped flag and any buffered frames so the queue can be
+    /// reused for a fresh capture session.
+    fn reset(&self) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.frames.clear();
+        g.stopped = false;
+    }
 }
 
 /// Ivars for the sample-buffer delegate object.
@@ -130,8 +141,12 @@ define_class!(
             sample_buffer: &CMSampleBuffer,
             _connection: &AVCaptureConnection,
         ) {
-            if let Some(frame) = copy_sample_buffer(sample_buffer) {
-                self.ivars().queue.push(frame);
+            match copy_sample_buffer(sample_buffer) {
+                Some(frame) => {
+                    log::trace!("avf delegate: frame {} bytes", frame.len());
+                    self.ivars().queue.push(frame);
+                }
+                None => log::debug!("avf delegate: fired but frame copy returned None"),
             }
         }
     }
@@ -161,6 +176,10 @@ fn copy_sample_buffer(sb: &CMSampleBuffer) -> Option<Vec<u8>> {
         let height = CVPixelBufferGetHeight(&image);
         let stride = CVPixelBufferGetBytesPerRow(&image);
         let base = CVPixelBufferGetBaseAddress(&image);
+        log::debug!(
+            "avf frame: {width}x{height} stride={stride} base_null={}",
+            base.is_null()
+        );
         let row_bytes = width.checked_mul(2); // 16 bpp interleaved stereo
         let out = match (base.is_null(), row_bytes) {
             (false, Some(rb)) if rb <= stride => {
@@ -265,23 +284,24 @@ impl DeviceHandle for AvfHandle {
     }
 }
 
-/// The live capture object graph, kept alive together for the session's
-/// lifetime and torn down as a unit.
-struct Running {
-    session: Retained<AVCaptureSession>,
-    _output: Retained<AVCaptureVideoDataOutput>,
-    _input: Retained<AVCaptureDeviceInput>,
-    _delegate: Retained<Delegate>,
-}
+/// A `Retained<AVCaptureDevice>` moved to the capture thread. AVCaptureDevice
+/// is safe to use from the single thread that owns the session; the wrapper
+/// only asserts `Send` for the one-time hand-off.
+struct SendDevice(Retained<AVCaptureDevice>);
+unsafe impl Send for SendDevice {}
 
-/// Shared capture-session state between the control and stream halves.
+/// Shared capture-session state between the control and stream halves. The
+/// AVFoundation object graph itself lives entirely on the capture thread
+/// (which pumps a CFRunLoop — required for frame delivery); only the
+/// thread-safe `FrameQueue` and control flags are shared here.
 struct AvfSession {
     device: Retained<AVCaptureDevice>,
-    running: Mutex<Option<Running>>,
     queue: Arc<FrameQueue>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    join: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
-// The Objective-C objects are only touched under the mutex / on the session's
-// own dispatch queue; the session is thread-safe for start/stop.
+// `device` is only cloned (retained) under `&self` before being moved to the
+// capture thread; the rest is `Send`/`Sync` already.
 unsafe impl Send for AvfSession {}
 unsafe impl Sync for AvfSession {}
 
@@ -289,8 +309,9 @@ impl AvfSession {
     fn new(device: Retained<AVCaptureDevice>) -> Self {
         AvfSession {
             device,
-            running: Mutex::new(None),
             queue: FrameQueue::new(4),
+            stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            join: Mutex::new(None),
         }
     }
 }
@@ -365,52 +386,171 @@ impl StreamPath for AvfStreamPath {
     }
 }
 
-/// Build the capture session with a data output + delegate and start it.
+/// Ensure the process has macOS camera (TCC) permission before streaming,
+/// returning a clear, actionable error otherwise. A command-line tool never
+/// gets frames without this — the OS silently withholds them — so we check
+/// and (when undetermined) request access explicitly.
+fn ensure_camera_access() -> Result<(), Error> {
+    let media = unsafe { AVMediaTypeVideo }
+        .ok_or(Error::Unsupported("AVMediaTypeVideo constant unavailable"))?;
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(media) };
+    log::debug!("avf camera authorization status = {}", status.0);
+    match status {
+        AVAuthorizationStatus::Authorized => Ok(()),
+        AVAuthorizationStatus::NotDetermined => {
+            // Request access and block (on this non-main thread) for the
+            // user's decision. A dialog appears only for a GUI-launched
+            // responsible app; a bare CLI may be denied without a prompt.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let handler = RcBlock::new(move |granted: Bool| {
+                let _ = tx.send(granted.as_bool());
+            });
+            unsafe {
+                AVCaptureDevice::requestAccessForMediaType_completionHandler(media, &handler);
+            }
+            match rx.recv_timeout(Duration::from_secs(60)) {
+                Ok(true) => Ok(()),
+                _ => Err(Error::Unsupported(
+                    "camera access was not granted; enable Camera for your terminal in \
+                     System Settings > Privacy & Security > Camera, then retry",
+                )),
+            }
+        }
+        _ => Err(Error::Unsupported(
+            "camera access is denied for this process; enable Camera for your terminal (or \
+             the app hosting it) in System Settings > Privacy & Security > Camera, quit and \
+             reopen it, then retry",
+        )),
+    }
+}
+
+/// Start the capture session on a dedicated thread that owns the entire
+/// AVFoundation object graph and pumps a CFRunLoop — the latter is required
+/// on macOS for `AVCaptureVideoDataOutput` to actually deliver frames; a CLI
+/// whose threads merely block on channels never gets a callback.
 fn start_capture(sess: &Arc<AvfSession>, _mode: &VideoMode) -> Result<(), Error> {
-    let mut guard = sess.running.lock().unwrap_or_else(|e| e.into_inner());
-    if guard.is_some() {
+    ensure_camera_access()?;
+    let mut join = sess.join.lock().unwrap_or_else(|e| e.into_inner());
+    if join.is_some() {
         return Err(Error::Unsupported("a capture session is already running"));
     }
-    // SAFETY: standard AVFoundation object-graph construction on the calling
-    // thread; every `new`/init returns a retained object kept alive in the
-    // `Running` struct for the duration of streaming.
-    unsafe {
+    sess.stop.store(false, std::sync::atomic::Ordering::Relaxed);
+    sess.queue.reset();
+
+    let device = SendDevice(sess.device.clone());
+    let queue = Arc::clone(&sess.queue);
+    let stop = Arc::clone(&sess.stop);
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+
+    let handle = std::thread::Builder::new()
+        .name("freeleap-avf".to_owned())
+        .spawn(move || capture_thread(device, queue, stop, ready_tx))
+        .map_err(Error::Io)?;
+
+    // Wait for the thread to build the graph and start the session (or fail).
+    match ready_rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(Ok(())) => {
+            *join = Some(handle);
+            Ok(())
+        }
+        Ok(Err(msg)) => {
+            let _ = handle.join();
+            Err(Error::Usb(msg))
+        }
+        Err(_) => {
+            sess.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            let _ = handle.join();
+            Err(Error::Usb(
+                "AVFoundation session did not start in time".to_owned(),
+            ))
+        }
+    }
+}
+
+/// Body of the capture thread: build the graph, start the session, then pump
+/// the run loop until asked to stop. All Objective-C objects are locals here
+/// and are released when the thread exits.
+fn capture_thread(
+    device: SendDevice,
+    queue: Arc<FrameQueue>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    ready: std::sync::mpsc::Sender<Result<(), String>>,
+) {
+    use std::sync::atomic::Ordering;
+
+    // SAFETY: the whole AVFoundation object graph is constructed and used on
+    // this single thread; retained locals keep it alive for the loop.
+    let built = unsafe {
         let session = AVCaptureSession::new();
-        let input = AVCaptureDeviceInput::deviceInputWithDevice_error(&sess.device)
-            .map_err(|e| Error::Usb(format!("AVCaptureDeviceInput: {e:?}")))?;
+        session.beginConfiguration();
+
+        let input = match AVCaptureDeviceInput::deviceInputWithDevice_error(&device.0) {
+            Ok(i) => i,
+            Err(e) => {
+                let _ = ready.send(Err(format!("AVCaptureDeviceInput: {e:?}")));
+                return;
+            }
+        };
         if !session.canAddInput(&input) {
-            return Err(Error::Usb("session cannot add Leap input".to_owned()));
+            let _ = ready.send(Err("session cannot add Leap input".to_owned()));
+            return;
         }
         session.addInput(&input);
 
+        // The Leap advertises only its own (non-standard) formats, so the
+        // default "High" preset cannot be satisfied and the session would run
+        // but deliver no frames. Input-priority lets the device's own active
+        // format drive the output.
+        let preset = AVCaptureSessionPresetInputPriority;
+        if session.canSetSessionPreset(preset) {
+            session.setSessionPreset(preset);
+        }
+
         let output = AVCaptureVideoDataOutput::new();
         output.setAlwaysDiscardsLateVideoFrames(true);
-        let delegate = Delegate::new(Arc::clone(&sess.queue));
+        let delegate = Delegate::new(Arc::clone(&queue));
         let proto: &ProtocolObject<dyn AVCaptureVideoDataOutputSampleBufferDelegate> =
             ProtocolObject::from_ref(&*delegate);
         let dq = dispatch2::DispatchQueue::new("com.freeleap.avf", None);
         output.setSampleBufferDelegate_queue(Some(proto), Some(&dq));
         if !session.canAddOutput(&output) {
-            return Err(Error::Usb("session cannot add video output".to_owned()));
+            let _ = ready.send(Err("session cannot add video output".to_owned()));
+            return;
         }
         session.addOutput(&output);
 
+        session.commitConfiguration();
         session.startRunning();
+        log::debug!(
+            "avf capture thread: session started, running = {}, inputs = {}, outputs = {}",
+            session.isRunning(),
+            session.inputs().count(),
+            session.outputs().count(),
+        );
+        // Keep the graph alive for the run-loop duration.
+        (session, input, output, delegate, dq)
+    };
 
-        *guard = Some(Running {
-            session,
-            _output: output,
-            _input: input,
-            _delegate: delegate,
-        });
+    let _ = ready.send(Ok(()));
+
+    // Pump this thread's run loop so AVFoundation delivers sample buffers,
+    // waking every 250 ms to check the stop flag. (`0` = don't return early
+    // after a single source fires.)
+    let mode = unsafe { kCFRunLoopDefaultMode };
+    while !stop.load(Ordering::Relaxed) {
+        let _ = CFRunLoop::run_in_mode(mode, 0.25, false);
     }
-    Ok(())
+
+    unsafe { built.0.stopRunning() };
+    queue.stop();
+    drop(built);
 }
 
 fn stop_capture(sess: &Arc<AvfSession>) {
-    let mut guard = sess.running.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(running) = guard.take() {
-        unsafe { running.session.stopRunning() };
+    sess.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let handle = sess.join.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(handle) = handle {
+        let _ = handle.join();
     }
     sess.queue.stop();
 }

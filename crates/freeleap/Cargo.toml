@@ -22,6 +22,7 @@ avf = [
     "dep:objc2-core-video",
     "dep:objc2-core-foundation",
     "dep:dispatch2",
+    "dep:block2",
 ]
 
 [dependencies]
@@ -57,6 +58,7 @@ objc2-av-foundation = { version = "0.3", optional = true, default-features = fal
     "AVCaptureOutput",
     "AVCaptureOutputBase",
     "AVCaptureVideoDataOutput",
+    "AVCaptureSessionPreset",
     "AVMediaFormat",
 ] }
 objc2-core-media = { version = "0.3", optional = true, default-features = false, features = [
@@ -78,11 +80,14 @@ objc2-core-video = { version = "0.3", optional = true, default-features = false,
 objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = [
     "std",
     "CFCGTypes",
+    "CFRunLoop",
+    "CFDate",
 ] }
 dispatch2 = { version = "0.3", optional = true, default-features = false, features = [
     "std",
     "objc2",
 ] }
+block2 = { version = "0.6", optional = true }
 
 [dev-dependencies]
 freeleap-proto = { workspace = true, features = ["testgen"] }
