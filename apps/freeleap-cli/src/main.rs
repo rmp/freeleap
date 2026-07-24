@@ -189,6 +189,6 @@ fn run(cli: Cli) -> Result<(), CliError> {
 fn context(replay: &Option<PathBuf>) -> Result<freeleap::Context, CliError> {
     match replay {
         Some(path) => Ok(freeleap::Context::replay(path)?),
-        None => Ok(freeleap::Context::new()?),
+        None => Ok(freeleap::Context::auto()?),
     }
 }

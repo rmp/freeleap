@@ -100,6 +100,28 @@ impl Context {
         })
     }
 
+    /// Create a context with the backend best suited to the current
+    /// platform for live hardware:
+    ///
+    /// * **macOS** (with the `avf` feature) — the AVFoundation cooperative
+    ///   backend ([`backend::avf::AvfBackend`]), because the system
+    ///   `UVCService` prevents the USB backend from claiming the device.
+    /// * **everywhere else** — the USB backend ([`Context::new`]).
+    ///
+    /// Prefer this over [`Context::new`] in end-user applications.
+    pub fn auto() -> Result<Self, Error> {
+        #[cfg(all(target_os = "macos", feature = "avf"))]
+        {
+            Ok(Context::with_backend(Box::new(
+                backend::avf::AvfBackend::new(),
+            )))
+        }
+        #[cfg(not(all(target_os = "macos", feature = "avf")))]
+        {
+            Context::new()
+        }
+    }
+
     /// Create a context over an explicit backend implementation.
     pub fn with_backend(b: Box<dyn Backend>) -> Self {
         Context {

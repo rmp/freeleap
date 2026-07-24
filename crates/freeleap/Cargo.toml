@@ -11,8 +11,18 @@ rust-version.workspace = true
 default = []
 # Hotplug watching (Context::watch) via enumerate-diff polling.
 hotplug = []
-# macOS AVFoundation cooperative backend — stub only for now.
-avf = []
+# macOS AVFoundation cooperative backend (macOS only; consumes the Leap as a
+# UVC camera through the OS stack, so no root/UVCService fight). No-op on
+# other platforms. Pulls in the objc2 Apple-framework bindings below.
+avf = [
+    "dep:objc2",
+    "dep:objc2-foundation",
+    "dep:objc2-av-foundation",
+    "dep:objc2-core-media",
+    "dep:objc2-core-video",
+    "dep:objc2-core-foundation",
+    "dep:dispatch2",
+]
 
 [dependencies]
 freeleap-proto = { workspace = true }
@@ -21,6 +31,58 @@ log = { workspace = true }
 serde_json = { workspace = true }
 crossbeam-channel = { workspace = true }
 nusb = "0.2"
+
+# macOS-only Apple-framework bindings for the `avf` backend. Optional and
+# target-gated so non-macOS builds (and the default feature set everywhere)
+# never see them.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", optional = true }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "NSString",
+    "NSArray",
+    "NSDictionary",
+    "NSObject",
+    "NSError",
+    "NSThread",
+] }
+objc2-av-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "block2",
+    "dispatch2",
+    "objc2-core-media",
+    "AVCaptureSession",
+    "AVCaptureDevice",
+    "AVCaptureInput",
+    "AVCaptureOutput",
+    "AVCaptureOutputBase",
+    "AVCaptureVideoDataOutput",
+    "AVMediaFormat",
+] }
+objc2-core-media = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "objc2-core-video",
+    "CMSampleBuffer",
+    "CMFormatDescription",
+    "CMTime",
+] }
+objc2-core-video = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "CVBase",
+    "CVPixelBuffer",
+    "CVImageBuffer",
+    "CVBuffer",
+    "CVReturn",
+    "CVPixelFormatDescription",
+] }
+objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "CFCGTypes",
+] }
+dispatch2 = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
+    "objc2",
+] }
 
 [dev-dependencies]
 freeleap-proto = { workspace = true, features = ["testgen"] }

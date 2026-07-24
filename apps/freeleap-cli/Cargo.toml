@@ -20,6 +20,13 @@ log = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+# On macOS, pull in the AVFoundation cooperative backend so `fleap` can stream
+# live without root (the USB backend can't claim UVC devices there). This only
+# augments the feature set of the freeleap dependency on macOS; other targets
+# are unaffected.
+[target.'cfg(target_os = "macos")'.dependencies]
+freeleap = { workspace = true, features = ["avf"] }
+
 [[bin]]
 name = "fleap"
 path = "src/main.rs"
