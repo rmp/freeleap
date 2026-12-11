@@ -47,6 +47,11 @@ struct Cli {
     #[arg(long, global = true, value_name = "FILE")]
     replay: Option<PathBuf>,
 
+    /// Force the raw USB backend instead of the platform default (e.g.
+    /// AVFoundation on macOS).
+    #[arg(long, global = true)]
+    usb: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -144,9 +149,9 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), CliError> {
     match cli.command {
-        Command::List => live::list(&cli.replay),
-        Command::Info => live::info(&cli.replay),
-        Command::Calib { json, raw } => live::calib(&cli.replay, json, raw.as_deref()),
+        Command::List => live::list(&cli.replay, cli.usb),
+        Command::Info => live::info(&cli.replay, cli.usb),
+        Command::Calib { json, raw } => live::calib(&cli.replay, cli.usb, json, raw.as_deref()),
         Command::Record {
             output,
             mode,
@@ -157,6 +162,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
             leds,
         } => live::record(
             &cli.replay,
+            cli.usb,
             live::RecordOpts {
                 output,
                 mode,
@@ -173,8 +179,8 @@ fn run(cli: Cli) -> Result<(), CliError> {
             })?;
             offline::play(&path, stats)
         }
-        Command::Stream { stats, seconds } => live::stream(&cli.replay, stats, seconds),
-        Command::Set { control, value } => live::set(&cli.replay, &control, &value),
+        Command::Stream { stats, seconds } => live::stream(&cli.replay, cli.usb, stats, seconds),
+        Command::Set { control, value } => live::set(&cli.replay, cli.usb, &control, &value),
         Command::Depth { output, frame, png } => {
             let path = cli.replay.ok_or_else(|| {
                 CliError::Usage("depth needs a recording: fleap depth --replay <file.flr>".into())
@@ -186,9 +192,10 @@ fn run(cli: Cli) -> Result<(), CliError> {
 
 /// Build a [`freeleap::Context`]: the replay backend when `--replay` was
 /// given, the default USB backend otherwise.
-fn context(replay: &Option<PathBuf>) -> Result<freeleap::Context, CliError> {
+fn context(replay: &Option<PathBuf>, force_usb: bool) -> Result<freeleap::Context, CliError> {
     match replay {
         Some(path) => Ok(freeleap::Context::replay(path)?),
+        None if force_usb => Ok(freeleap::Context::new()?),
         None => Ok(freeleap::Context::auto()?),
     }
 }

@@ -114,16 +114,52 @@ impl Backend for UsbBackend {
         // Detach the kernel UVC driver (Linux) and claim both interfaces:
         // 0 = VideoControl (vendor controls, calibration knock),
         // 1 = VideoStreaming (probe/commit + bulk endpoint 0x83).
-        let vc = device
-            .detach_and_claim_interface(VC_INTERFACE)
-            .wait()
-            .map_err(usb_err)?;
-        let vs = device
-            .detach_and_claim_interface(VS_INTERFACE)
-            .wait()
-            .map_err(usb_err)?;
+        //
+        // On macOS, UVCAssistant (a system extension) holds these interfaces
+        // exclusively. Kill it and retry — the race window is tight because
+        // the kill and re-claim happen in the same process.
+        let (vc, vs) = match claim_both(&device) {
+            Ok(pair) => pair,
+            #[cfg(target_os = "macos")]
+            Err(_) => {
+                log::info!("interface busy; killing UVCAssistant and retrying…");
+                for attempt in 0..20 {
+                    let _ = std::process::Command::new("killall")
+                        .args(["-9", "UVCAssistant"])
+                        .output();
+                    // Tight loop: just enough for the kernel to tear down
+                    // the dead process's IOKit clients, but not enough for
+                    // launchd to respawn UVCAssistant.
+                    std::thread::sleep(Duration::from_millis(5));
+                    if let Ok(pair) = claim_both(&device) {
+                        log::info!("claimed interfaces on attempt {}", attempt + 1);
+                        return Ok(Box::new(UsbHandle { vc: pair.0, vs: pair.1 }));
+                    }
+                }
+                return Err(Error::Usb(
+                    "could not claim USB interfaces — macOS UVCAssistant holds \
+                     them exclusively. Run as root (sudo) so freeleap can \
+                     evict it, or stop any other process using the camera."
+                        .to_owned(),
+                ));
+            }
+            #[cfg(not(target_os = "macos"))]
+            Err(e) => return Err(e),
+        };
         Ok(Box::new(UsbHandle { vc, vs }))
     }
+}
+
+fn claim_both(device: &nusb::Device) -> Result<(Interface, Interface), Error> {
+    let vc = device
+        .detach_and_claim_interface(VC_INTERFACE)
+        .wait()
+        .map_err(usb_err)?;
+    let vs = device
+        .detach_and_claim_interface(VS_INTERFACE)
+        .wait()
+        .map_err(usb_err)?;
+    Ok((vc, vs))
 }
 
 /// An opened LMC with both UVC interfaces claimed.
@@ -197,6 +233,7 @@ impl ControlPath for UsbControlPath {
         struct VsIo<'a>(&'a Interface);
         impl VsControl for VsIo<'_> {
             fn set_cur(&mut self, selector: u8, data: &[u8]) -> Result<(), Error> {
+                log::debug!("vs set_cur selector={selector:#x} len={}", data.len());
                 self.0
                     .control_out(
                         ControlOut {
@@ -213,7 +250,7 @@ impl ControlPath for UsbControlPath {
                     .map_err(transfer_err)
             }
             fn get_cur(&mut self, selector: u8, len: u16) -> Result<Vec<u8>, Error> {
-                self.0
+                let data = self.0
                     .control_in(
                         ControlIn {
                             control_type: ControlType::Class,
@@ -226,10 +263,20 @@ impl ControlPath for UsbControlPath {
                         CONTROL_TIMEOUT,
                     )
                     .wait()
-                    .map_err(transfer_err)
+                    .map_err(transfer_err)?;
+                log::debug!("vs get_cur selector={selector:#x} => {} bytes: {:02x?}", data.len(), &data[..data.len().min(26)]);
+                Ok(data)
             }
         }
-        negotiate_on(&mut VsIo(&self.vs), mode)
+        let result = negotiate_on(&mut VsIo(&self.vs), mode);
+        match &result {
+            Ok(pc) => log::debug!(
+                "negotiate ok: frame_index={} interval={} max_frame={} max_payload={}",
+                pc.frame_index, pc.frame_interval, pc.max_video_frame_size, pc.max_payload_transfer_size
+            ),
+            Err(e) => log::debug!("negotiate failed: {e}"),
+        }
+        result
     }
 }
 
@@ -261,6 +308,10 @@ impl UsbStreamPath {
             ));
         }
         let transfer_size = buf_len - buf_len % mps;
+        log::debug!(
+            "bulk endpoint 0x{:02x}: mps={mps} transfer_size={transfer_size} queue_depth={QUEUE_DEPTH}",
+            STREAM_ENDPOINT
+        );
         while ep.pending() < QUEUE_DEPTH {
             let b = ep.allocate(transfer_size);
             ep.submit(b);
@@ -281,6 +332,16 @@ impl StreamPath for UsbStreamPath {
             return Err(Error::Timeout);
         };
         let n = completion.actual_len.min(buf.len());
+        static LOG_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let count = LOG_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if count < 5 || (count < 100 && count % 20 == 0) {
+            log::debug!(
+                "bulk read #{count}: actual_len={} status={:?} first_bytes={:02x?}",
+                completion.actual_len,
+                completion.status,
+                &completion.buffer[..completion.actual_len.min(16)]
+            );
+        }
         buf[..n].copy_from_slice(&completion.buffer[..n]);
         let status = completion.status;
         // Resubmit immediately so the queue never drains.

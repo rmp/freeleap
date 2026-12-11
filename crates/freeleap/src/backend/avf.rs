@@ -521,11 +521,27 @@ fn capture_thread(
 
         session.commitConfiguration();
         session.startRunning();
+
+        let delegate_set = output.sampleBufferDelegate().is_some();
+        let avail_formats = output.availableVideoCVPixelFormatTypes().count();
+        let conns = output.connections();
+        let (mut conn_active, mut conn_enabled, conn_count) = (false, false, conns.count());
+        if conn_count > 0 {
+            let c = conns.objectAtIndex(0);
+            conn_active = c.isActive();
+            conn_enabled = c.isEnabled();
+        }
         log::debug!(
-            "avf capture thread: session started, running = {}, inputs = {}, outputs = {}",
+            "avf capture thread: running={} inputs={} outputs={} delegate_set={} \
+             avail_formats={} connections={} conn_active={} conn_enabled={}",
             session.isRunning(),
             session.inputs().count(),
             session.outputs().count(),
+            delegate_set,
+            avail_formats,
+            conn_count,
+            conn_active,
+            conn_enabled,
         );
         // Keep the graph alive for the run-loop duration.
         (session, input, output, delegate, dq)

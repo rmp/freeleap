@@ -14,8 +14,8 @@ use freeleap_proto::stream::RawFrame;
 use crate::{context, flr, CliError};
 
 /// `fleap list` — enumerate devices, flagging models we can only identify.
-pub fn list(replay: &Option<PathBuf>) -> Result<(), CliError> {
-    let ctx = context(replay)?;
+pub fn list(replay: &Option<PathBuf>, usb: bool) -> Result<(), CliError> {
+    let ctx = context(replay, usb)?;
     let devices = ctx.devices()?;
     if devices.is_empty() {
         println!("no Leap devices found");
@@ -43,8 +43,8 @@ pub fn list(replay: &Option<PathBuf>) -> Result<(), CliError> {
 
 /// `fleap info` — descriptors, fixed mode table and firmware hints for the
 /// first device.
-pub fn info(replay: &Option<PathBuf>) -> Result<(), CliError> {
-    let ctx = context(replay)?;
+pub fn info(replay: &Option<PathBuf>, usb: bool) -> Result<(), CliError> {
+    let ctx = context(replay, usb)?;
     let devices = ctx.devices()?;
     let d = devices
         .first()
@@ -89,8 +89,8 @@ pub fn info(replay: &Option<PathBuf>) -> Result<(), CliError> {
 
 /// `fleap calib [--json] [--raw out.bin]` — read, parse and print the
 /// factory calibration.
-pub fn calib(replay: &Option<PathBuf>, json: bool, raw: Option<&Path>) -> Result<(), CliError> {
-    let ctx = context(replay)?;
+pub fn calib(replay: &Option<PathBuf>, usb: bool, json: bool, raw: Option<&Path>) -> Result<(), CliError> {
+    let ctx = context(replay, usb)?;
     let mut device = ctx.open_first()?;
     let c = device.read_calibration()?;
 
@@ -151,9 +151,9 @@ pub struct RecordOpts {
 }
 
 /// `fleap record` — stream and write frames into a `.flr` recording.
-pub fn record(replay: &Option<PathBuf>, opts: RecordOpts) -> Result<(), CliError> {
+pub fn record(replay: &Option<PathBuf>, usb: bool, opts: RecordOpts) -> Result<(), CliError> {
     let mode = pick_mode(replay, &opts.mode)?;
-    let ctx = context(replay)?;
+    let ctx = context(replay, usb)?;
     let mut device = ctx.open_first()?;
 
     if let Some(us) = opts.exposure {
@@ -229,10 +229,22 @@ pub fn record(replay: &Option<PathBuf>, opts: RecordOpts) -> Result<(), CliError
 }
 
 /// `fleap stream --stats [--seconds N]` — stream and print running stats.
-pub fn stream(replay: &Option<PathBuf>, stats: bool, seconds: Option<f64>) -> Result<(), CliError> {
+pub fn stream(replay: &Option<PathBuf>, usb: bool, stats: bool, seconds: Option<f64>) -> Result<(), CliError> {
     let mode = pick_mode(replay, "")?;
-    let ctx = context(replay)?;
+    let ctx = context(replay, usb)?;
     let mut device = ctx.open_first()?;
+
+    // Initialize the sensor before streaming: the Leap's firmware may not
+    // push frames until exposure/LEDs are configured.
+    if replay.is_none() {
+        log::info!("initializing sensor: LEDs on, exposure=1000µs, gain=32");
+        let _ = device.set_control(Control::LedLeft(true));
+        let _ = device.set_control(Control::LedCenter(true));
+        let _ = device.set_control(Control::LedRight(true));
+        let _ = device.set_control(Control::ExposureUs(1000));
+        let _ = device.set_control(Control::AnalogGain(32));
+    }
+
     let (listener, grabber) = SyncFrameGrabber::pair(8);
     let handle = device.start(mode, listener)?;
 
@@ -289,8 +301,8 @@ pub fn stream(replay: &Option<PathBuf>, stats: bool, seconds: Option<f64>) -> Re
 }
 
 /// `fleap set <control> <value>` — one-shot control write.
-pub fn set(replay: &Option<PathBuf>, control: &str, value: &str) -> Result<(), CliError> {
-    let ctx = context(replay)?;
+pub fn set(replay: &Option<PathBuf>, usb: bool, control: &str, value: &str) -> Result<(), CliError> {
+    let ctx = context(replay, usb)?;
     let mut device = ctx.open_first()?;
     match control {
         "exposure" => device.set_control(Control::ExposureUs(parse_num(control, value)?))?,
